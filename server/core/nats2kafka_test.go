@@ -759,6 +759,7 @@ func TestNATSToKafkaRecoversWhenKafkaStartsLate(t *testing.T) {
 	tbs.Bridge = NewNATSKafkaBridge()
 	require.NoError(t, tbs.Bridge.InitializeFromConfig(config))
 	require.NoError(t, tbs.Bridge.Start())
+	require.NoError(t, tbs.Bridge.NATS().Flush()) // the subscription is in place
 
 	require.NoError(t, tbs.NC.Publish(subject, []byte("while down")))
 	require.Eventually(t, func() bool {
