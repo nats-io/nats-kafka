@@ -116,10 +116,9 @@ func (tlsConf *TLSConf) MakeTLSConfig() (*tls.Config, error) {
 	}
 
 	config := tls.Config{
-		Certificates:             []tls.Certificate{cert},
-		MinVersion:               tls.VersionTLS12,
-		ClientAuth:               tls.NoClientCert,
-		PreferServerCipherSuites: true,
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS12,
+		ClientAuth:   tls.NoClientCert,
 	}
 
 	if tlsConf.Root != "" {

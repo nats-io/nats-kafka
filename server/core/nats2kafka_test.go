@@ -319,9 +319,8 @@ func TestSimpleSendOnNatsReceiveOnKafkaWithHeader(t *testing.T) {
 	require.Equal(t, string(msg.Data), string(data))
 
 	require.Equal(t, len(hdr), len(msg.Header))
-	for key, element := range hdr {
+	for _, element := range hdr {
 		require.Equal(t, string(element.Value), msg.Header.Get(string(element.Key)))
-		key++
 	}
 }
 
