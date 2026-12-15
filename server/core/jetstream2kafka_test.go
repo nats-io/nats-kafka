@@ -464,7 +464,7 @@ func TestJetStreamQueueDurableSubscriber(t *testing.T) {
 		Durable:        durable,
 		AckPolicy:      nats.AckExplicitPolicy,
 		DeliverSubject: "foo",
-		OptStartSeq:    2,
+		OptStartSeq:    1,
 		DeliverPolicy:  nats.DeliverByStartSequencePolicy,
 	})
 	require.NoError(t, err)
@@ -475,7 +475,7 @@ func TestJetStreamQueueDurableSubscriber(t *testing.T) {
 			Subject:         subject,
 			Topic:           topic,
 			DurableName:     durable,
-			StartAtSequence: 2,
+			StartAtSequence: 1,
 		},
 	}
 
@@ -539,7 +539,7 @@ func TestJetStreamSASLQueueDurableSubscriber(t *testing.T) {
 		Durable:        durable,
 		AckPolicy:      nats.AckExplicitPolicy,
 		DeliverSubject: "foo",
-		OptStartSeq:    2,
+		OptStartSeq:    1,
 		DeliverPolicy:  nats.DeliverByStartSequencePolicy,
 	})
 	require.NoError(t, err)
@@ -550,7 +550,7 @@ func TestJetStreamSASLQueueDurableSubscriber(t *testing.T) {
 			Subject:         subject,
 			Topic:           topic,
 			DurableName:     durable,
-			StartAtSequence: 2,
+			StartAtSequence: 1,
 			SASL: conf.SASL{
 				User:     saslUser,
 				Password: saslPassword,
