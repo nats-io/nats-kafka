@@ -50,7 +50,7 @@ func (conn *Kafka2NATSConnector) Start() error {
 	conn.bridge.Logger().Tracef("starting connection %s", conn.String())
 
 	dialTimeout := time.Duration(conn.bridge.config.ConnectTimeout) * time.Millisecond
-	r, err := kafka.NewConsumer(conn.config, dialTimeout)
+	r, err := kafka.NewConsumerAt(conn.config, dialTimeout, conn.offset)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (conn *Kafka2NATSConnector) Start() error {
 		conn.bridge.Logger().Noticef(s.NetInfo())
 	}
 
-	cb, err := conn.setUpListener(conn.reader, conn.natsMessageHandler)
+	cb, err := conn.setUpListener(conn, conn.reader, conn.natsMessageHandler)
 	if err != nil {
 		return err
 	}

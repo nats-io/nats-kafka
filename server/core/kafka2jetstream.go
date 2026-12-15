@@ -51,7 +51,7 @@ func (conn *Kafka2JetStreamConnector) Start() error {
 
 	var err error
 	dialTimeout := time.Duration(conn.bridge.config.ConnectTimeout) * time.Millisecond
-	conn.reader, err = kafka.NewConsumer(conn.config, dialTimeout)
+	conn.reader, err = kafka.NewConsumerAt(conn.config, dialTimeout, conn.offset)
 	if err != nil {
 		return fmt.Errorf("failed to create consumer: %w", err)
 	}
@@ -59,7 +59,7 @@ func (conn *Kafka2JetStreamConnector) Start() error {
 		conn.bridge.Logger().Noticef(s.NetInfo())
 	}
 
-	cb, err := conn.setUpListener(conn.reader, conn.jetStreamMessageHandler)
+	cb, err := conn.setUpListener(conn, conn.reader, conn.jetStreamMessageHandler)
 	if err != nil {
 		return err
 	}

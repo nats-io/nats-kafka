@@ -96,6 +96,10 @@ type BridgeConnector struct {
 	stats        *ConnectorStatsHolder
 	writers      *sync.Map
 	destTemplate *template.Template
+
+	// offset is the next Kafka offset to read when not in a group, kept
+	// across restarts so a restart neither skips nor replays messages.
+	offset int64
 }
 
 // Start is a no-op, designed for overriding
@@ -135,6 +139,7 @@ func (conn *BridgeConnector) init(bridge *NATSKafkaBridge, config conf.Connector
 	conn.config = config
 	conn.bridge = bridge
 	conn.writers = &sync.Map{}
+	conn.offset = sarama.OffsetOldest
 
 	id := conn.config.ID
 	if id == "" {
@@ -430,7 +435,10 @@ func (conn *BridgeConnector) subscribeToJetStream(subject string, queueName stri
 	return conn.bridge.JetStream().QueueSubscribe(subject, queueName, callback, options...)
 }
 
-func (conn *BridgeConnector) setUpListener(target kafka.Consumer, natsCallbackFunc NATSCallback) (ShutdownCallback, error) {
+// setUpListener reads from target until shut down. owner is the connector
+// embedding conn; errors restart it, since conn's own Start and Shutdown do
+// nothing.
+func (conn *BridgeConnector) setUpListener(owner Connector, target kafka.Consumer, natsCallbackFunc NATSCallback) (ShutdownCallback, error) {
 	done := make(chan bool)
 	wg := sync.WaitGroup{}
 	wg.Add(1)
@@ -439,18 +447,16 @@ func (conn *BridgeConnector) setUpListener(target kafka.Consumer, natsCallbackFu
 
 	traceEnabled := conn.bridge.Logger().TraceEnabled()
 
-	listenerCallbackFunc := func(conn *BridgeConnector, msg kafka.Message) {
+	// A message that fails is neither skipped nor committed: the connector
+	// restarts and reads it again.
+	listenerCallbackFunc := func(conn *BridgeConnector, msg kafka.Message) error {
 		start := time.Now()
 		l := int64(len(msg.Value))
 		err := natsCallbackFunc(msg)
 
 		if err != nil {
-			if traceEnabled {
-				conn.bridge.Logger().Tracef("%s received message from kafka", conn.String())
-			}
 			conn.stats.AddMessageIn(l)
-			conn.bridge.Logger().Errorf("publish failure for %s, %s", conn.String(), err.Error())
-			return
+			return fmt.Errorf("publish failure for %s, %w", conn.String(), err)
 		}
 
 		if conn.config.GroupID != "" {
@@ -458,17 +464,18 @@ func (conn *BridgeConnector) setUpListener(target kafka.Consumer, natsCallbackFu
 
 			if err != nil {
 				conn.stats.AddMessageIn(l)
-				conn.bridge.Logger().Errorf("failed to commit, %s", err.Error())
-				go conn.bridge.ConnectorError(conn, err) // run in a go routine so we can finish this method
-				return
+				return fmt.Errorf("failed to commit, %w", err)
 			}
 
 			if traceEnabled {
 				conn.bridge.Logger().Tracef("%s committed message from kafka", conn.String())
 			}
+		} else {
+			conn.offset = msg.Offset + 1
 		}
 
 		conn.stats.AddRequest(l, l, time.Since(start))
+		return nil
 	}
 
 	conn.bridge.Logger().Tracef("starting listener for %s", conn.String())
@@ -484,12 +491,19 @@ func (conn *BridgeConnector) setUpListener(target kafka.Consumer, natsCallbackFu
 				}
 
 				conn.bridge.Logger().Noticef("error fetching message, %s", err.Error())
-				go conn.bridge.ConnectorError(conn, err) // run in a go routine so we can finish this method and unlock
+				go conn.bridge.ConnectorError(owner, err) // run in a go routine so we can finish this method and unlock
 				wg.Done()
 				return
 			}
 
-			listenerCallbackFunc(conn, msg)
+			if err := listenerCallbackFunc(conn, msg); err != nil {
+				if cancelCtx.Err() == nil {
+					conn.bridge.Logger().Errorf("%s", err.Error())
+					go conn.bridge.ConnectorError(owner, err) // run in a go routine so we can finish this method and unlock
+				}
+				wg.Done()
+				return
+			}
 
 			select {
 			case <-done:

@@ -75,8 +75,15 @@ type saramaConsumer struct {
 	pbDeserializer       pbDeserializer
 }
 
-// NewConsumer returns a new Kafka Consumer.
+// NewConsumer returns a new Kafka Consumer. Without a group it reads from the
+// oldest offset.
 func NewConsumer(cc conf.ConnectorConfig, dialTimeout time.Duration) (Consumer, error) {
+	return NewConsumerAt(cc, dialTimeout, sarama.OffsetOldest)
+}
+
+// NewConsumerAt returns a new Kafka Consumer that, without a group, starts
+// reading at offset. A group resumes from its committed offset instead.
+func NewConsumerAt(cc conf.ConnectorConfig, dialTimeout time.Duration, offset int64) (Consumer, error) {
 	if cc.IAM.Enable && cc.IAM.Region == "" {
 		return nil, fmt.Errorf("IAM authentication is enabled but iam.region is not set")
 	}
@@ -179,7 +186,7 @@ func NewConsumer(cc conf.ConnectorConfig, dialTimeout time.Duration) (Consumer, 
 		}
 		cons.c = c
 
-		pc, err := cons.c.ConsumePartition(cc.Topic, int32(cc.Partition), sarama.OffsetOldest)
+		pc, err := cons.c.ConsumePartition(cc.Topic, int32(cc.Partition), offset)
 		if err != nil {
 			return nil, err
 		}

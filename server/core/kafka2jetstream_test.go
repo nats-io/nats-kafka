@@ -253,3 +253,56 @@ func TestSimpleSendOnQueueReceiveOnJetStreamWithTLS(t *testing.T) {
 	received := tbs.WaitForIt(1, done)
 	require.Equal(t, msg, received)
 }
+
+// A message that cannot be published to JetStream must be delivered once
+// publishing works again, without replaying what was already delivered.
+func TestKafkaToJetStreamRetriesFailedPublish(t *testing.T) {
+	subject := nuid.Next()
+	topic := nuid.Next()
+	stream := nuid.Next()
+
+	connect := []conf.ConnectorConfig{
+		{
+			Type:    "KafkaToJetStream",
+			Subject: subject,
+			Topic:   topic,
+		},
+	}
+
+	tbs, err := StartTestEnvironmentInfrastructure(false, false, []string{topic})
+	require.NoError(t, err)
+	defer tbs.Close()
+
+	streamConfig := &nats.StreamConfig{Name: stream, Subjects: []string{subject}}
+	_, err = tbs.JS.AddStream(streamConfig)
+	require.NoError(t, err)
+	require.NoError(t, tbs.StartBridge(connect))
+
+	msgs := func() uint64 {
+		si, err := tbs.JS.StreamInfo(stream)
+		if err != nil {
+			return 0
+		}
+		return si.State.Msgs
+	}
+
+	require.NoError(t, tbs.SendMessageToKafka(topic, []byte("one"), 5000))
+	require.Eventually(t, func() bool { return msgs() == 1 }, 10*time.Second, 50*time.Millisecond)
+
+	// With no stream the publish fails.
+	require.NoError(t, tbs.JS.DeleteStream(stream))
+	require.NoError(t, tbs.SendMessageToKafka(topic, []byte("two"), 5000))
+	require.Eventually(t, func() bool {
+		return tbs.Bridge.SafeStats().Connections[0].MessagesIn == 2
+	}, 10*time.Second, 50*time.Millisecond)
+
+	_, err = tbs.JS.AddStream(streamConfig)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return msgs() >= 1 }, 20*time.Second, 50*time.Millisecond)
+	time.Sleep(time.Second)
+
+	require.Equal(t, uint64(1), msgs())
+	m, err := tbs.JS.GetMsg(stream, 1)
+	require.NoError(t, err)
+	require.Equal(t, "two", string(m.Data))
+}
