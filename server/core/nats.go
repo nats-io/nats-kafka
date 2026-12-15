@@ -22,6 +22,7 @@ import (
 	"time"
 
 	nats "github.com/nats-io/nats.go"
+	"github.com/nats-io/nkeys"
 	stan "github.com/nats-io/stan.go"
 )
 
@@ -114,6 +115,22 @@ func (server *NATSKafkaBridge) connectToNATS() error {
 			return err
 		}
 		options = append(options, opt)
+	}
+
+	if config.UserBearerJWT != "" {
+		path := config.UserBearerJWT
+		// Read on every connect so a rotated token is picked up. A bearer JWT
+		// has no seed, and the server skips nonce verification for it.
+		options = append(options, nats.UserJWT(func() (string, error) {
+			contents, err := os.ReadFile(path)
+			if err != nil {
+				return "", err
+			}
+			jwt, err := nkeys.ParseDecoratedJWT(contents)
+			return strings.TrimSpace(jwt), err
+		}, func([]byte) ([]byte, error) {
+			return nil, nil
+		}))
 	}
 
 	nc, err := nats.Connect(strings.Join(config.Servers, ","),

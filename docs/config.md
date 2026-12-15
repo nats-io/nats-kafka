@@ -157,6 +157,7 @@ NATS can be configured with the following properties:
 * `maxreconnects` - the maximum number of reconnects to try before exiting the bridge with an error.
 * `tls` - (optional) [TLS configuration](#tls). If the NATS server uses unverified TLS with a valid certificate, this setting isn't required.
 * `usercredentials` - (optional) the path to a credentials file for connecting to NATs.
+* `userbearerjwt` - (optional) the path to a file holding a bearer user JWT, either bare or as a credentials file. The JWT must be issued as a bearer token, since no seed is used to sign the server nonce. The file is read on every connect.
 
 <a name="stan"></a>
 
