@@ -158,6 +158,7 @@ type NATSConfig struct {
 	TLS             TLSConf
 	UserCredentials string
 	UserNKEY        string
+	UserBearerJWT   string
 }
 
 // NATSStreamingConfig configuration for a STAN connection
