@@ -359,7 +359,7 @@ func (conn *BridgeConnector) subscribeToJetStream(subject string, queueName stri
 		return nil, fmt.Errorf("bridge not configured to use JetStream")
 	}
 
-	options := []nats.SubOpt{nats.AckExplicit()}
+	options := []nats.SubOpt{nats.AckExplicit(), nats.ManualAck()}
 
 	if conn.config.DurableName != "" {
 		options = append(options, nats.Durable(conn.config.DurableName))
