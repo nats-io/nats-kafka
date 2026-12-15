@@ -1,7 +1,3 @@
-# FIXME: Need to figure out how to generate certs with SANs.
-# https://golang.org/doc/go1.15#commonname
-export GODEBUG=x509ignoreCN=0
-
 goSrc := $(shell find . -name "*.go")
 
 nats-kafka: $(goSrc)
@@ -75,8 +71,6 @@ run-test-cover:
 .PHONY: run-test-codecov
 run-test-codecov:
 	go test -v -count=1 -timeout 5m -short -race -covermode=atomic -coverprofile=coverage.out ./...
-	./scripts/codecov_upload.sh
-	rm coverage.out
 
 nats-kafka.docker: $(goSrc)
 	CGO_ENABLED=0 go build -o $@ -tags timetzdata \

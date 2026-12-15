@@ -7,12 +7,12 @@ RUN VERSION=$VERSION make nats-kafka.docker
 FROM alpine:3.25.0 AS osdeps
 RUN apk add --no-cache ca-certificates
 
-LABEL maintainer "Wally Quevedo <wally@nats.io>"
-LABEL maintainer "Ivan Kozlovic <ivan@nats.io>"
-LABEL maintainer "Stephen Asbury <sasbury@nats.io>"
-LABEL maintainer "Jaime Piña <jaime@nats.io>"
-
 FROM scratch
+LABEL org.opencontainers.image.title="nats-kafka" \
+      org.opencontainers.image.description="NATS to Kafka bridge" \
+      org.opencontainers.image.source="https://github.com/nats-io/nats-kafka" \
+      org.opencontainers.image.authors="NATS Maintainers <info@nats.io>" \
+      org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=build /go/src/nats-kafka/nats-kafka.docker /bin/nats-kafka
 COPY --from=osdeps /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 

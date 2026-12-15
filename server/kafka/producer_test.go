@@ -19,8 +19,10 @@ package kafka
 import (
 	"testing"
 
+	"github.com/nats-io/nats-kafka/server/conf"
 	"github.com/riferrei/srclient"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSerializePayloadAvro(t *testing.T) {
@@ -76,4 +78,14 @@ func TestSerializePayloadProtobuf(t *testing.T) {
 
 	_, err = newDeserializer().Deserialize(schema, message[5:])
 	assert.Nil(t, err)
+}
+
+func TestNewProducerIAMRequiresRegion(t *testing.T) {
+	cc := conf.ConnectorConfig{
+		Brokers: []string{"localhost:9092"},
+		IAM:     conf.IAM{Enable: true},
+	}
+	_, err := NewProducer(cc, conf.DefaultBridgeConfig(), "test")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "iam.region")
 }

@@ -23,7 +23,9 @@ import (
 	"sync"
 	"time"
 
+	//lint:ignore SA1019 legacy protobuf v1 API; migration tracked separately
 	"github.com/jhump/protoreflect/desc"
+	//lint:ignore SA1019 legacy protobuf v1 API; migration tracked separately
 	"github.com/jhump/protoreflect/desc/protoparse"
 	cmap "github.com/orcaman/concurrent-map"
 	"github.com/riferrei/srclient"

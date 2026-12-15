@@ -24,10 +24,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Shopify/sarama"
+	"github.com/IBM/sarama"
+	"github.com/nats-io/nats-kafka/server/conf"
 	"github.com/stretchr/testify/require"
 
+	//lint:ignore SA1019 legacy protobuf v1 API; migration tracked separately
 	"github.com/jhump/protoreflect/desc/protoparse"
+	//lint:ignore SA1019 legacy protobuf v1 API; migration tracked separately
 	"github.com/jhump/protoreflect/dynamic"
 
 	"github.com/linkedin/goavro/v2"
@@ -198,4 +201,14 @@ func createProtobufMessage() ([]byte, error) {
 	}
 
 	return bytes, nil
+}
+
+func TestNewConsumerIAMRequiresRegion(t *testing.T) {
+	cc := conf.ConnectorConfig{
+		Brokers: []string{"localhost:9092"},
+		IAM:     conf.IAM{Enable: true},
+	}
+	_, err := NewConsumer(cc, time.Second)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "iam.region")
 }

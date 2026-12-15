@@ -21,6 +21,7 @@ import (
 	"strings"
 	"unsafe"
 
+	//lint:ignore SA1019 legacy protobuf v1 API; migration tracked separately
 	"github.com/jhump/protoreflect/dynamic"
 	"github.com/riferrei/srclient"
 )

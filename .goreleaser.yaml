@@ -72,8 +72,8 @@ checksum:
 nfpms:
   - file_name_template: '{{.ProjectName}}-{{.Tag}}-{{.Os}}-{{.Arch}}{{if .Arm}}{{.Arm}}{{end}}'
     homepage:  https://nats.io
-    description: NATS Utility
-    maintainer: Jaime Piña <jaime@synadia.com>
+    description: NATS to Kafka bridge
+    maintainer: NATS Maintainers <info@nats.io>
     license: Apache 2.0
     vendor: Synadia Inc.
     formats:
