@@ -17,6 +17,7 @@
 package kafka
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/IBM/sarama"
 	"github.com/nats-io/nats-kafka/server/conf"
+	"github.com/nats-io/nuid"
 	"github.com/stretchr/testify/require"
 
 	//lint:ignore SA1019 legacy protobuf v1 API; migration tracked separately
@@ -211,4 +213,40 @@ func TestNewConsumerIAMRequiresRegion(t *testing.T) {
 	_, err := NewConsumer(cc, time.Second)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "iam.region")
+}
+
+// A saved offset that retention has since removed must not stop a partition
+// consumer for good: it resumes at the oldest retained message.
+func TestConsumerAtExpiredOffsetResumesAtOldest(t *testing.T) {
+	brokers := []string{"localhost:9092"}
+	topic := nuid.Next()
+	cc := conf.ConnectorConfig{Brokers: brokers, Topic: topic}
+
+	man, err := NewManager(cc, conf.DefaultBridgeConfig())
+	require.NoError(t, err)
+	require.NoError(t, man.CreateTopic(topic, 1, 1))
+	man.Close()
+
+	prod, err := NewProducer(cc, conf.DefaultBridgeConfig(), topic)
+	require.NoError(t, err)
+	defer prod.Close()
+	for i := 0; i < 3; i++ {
+		require.NoError(t, prod.Write(Message{Value: []byte(strconv.Itoa(i))}))
+	}
+
+	// Stand in for retention removing offsets 0 and 1.
+	admin, err := sarama.NewClusterAdmin(brokers, sarama.NewConfig())
+	require.NoError(t, err)
+	defer admin.Close()
+	require.NoError(t, admin.DeleteRecords(topic, map[int32]int64{0: 2}))
+
+	cons, err := NewConsumerAt(cc, 5*time.Second, 1)
+	require.NoError(t, err)
+	defer cons.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	m, err := cons.Fetch(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "2", string(m.Value))
 }

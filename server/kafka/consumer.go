@@ -21,6 +21,7 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -187,6 +188,11 @@ func NewConsumerAt(cc conf.ConnectorConfig, dialTimeout time.Duration, offset in
 		cons.c = c
 
 		pc, err := cons.c.ConsumePartition(cc.Topic, int32(cc.Partition), offset)
+		if errors.Is(err, sarama.ErrOffsetOutOfRange) && offset >= 0 {
+			// Retention removed the saved offset; the oldest retained
+			// message is the closest still available.
+			pc, err = cons.c.ConsumePartition(cc.Topic, int32(cc.Partition), sarama.OffsetOldest)
+		}
 		if err != nil {
 			return nil, err
 		}
