@@ -62,9 +62,8 @@ func TestConvertFromNatsToKafkaHeadersOk(t *testing.T) {
 
 	var kHdrs = conn.convertFromNatsToKafkaHeaders(natsHdr)
 	require.Equal(t, 3, len(kHdrs))
-	for key, element := range kHdrs {
+	for _, element := range kHdrs {
 		require.Equal(t, natsHdr.Get(string(element.Key)), string(element.Value))
-		key++
 	}
 }
 
