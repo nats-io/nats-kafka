@@ -16,11 +16,11 @@ variable CI {
 }
 
 variable image_base {
-  default = "docker-image://alpine:3.18.4"
+  default = "docker-image://alpine:3.25.0"
 }
 
 variable image_goreleaser {
-  default = "docker-image://goreleaser/goreleaser:v1.15.2"
+  default = "docker-image://goreleaser/goreleaser:v2.20.6"
 }
 
 ###################

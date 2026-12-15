@@ -1,10 +1,10 @@
-FROM golang:1.21 AS build
+FROM golang:1.27 AS build
 COPY . /go/src/nats-kafka
 WORKDIR /go/src/nats-kafka
 ARG VERSION
 RUN VERSION=$VERSION make nats-kafka.docker
 
-FROM alpine:latest as osdeps
+FROM alpine:3.25.0 AS osdeps
 RUN apk add --no-cache ca-certificates
 
 LABEL maintainer "Wally Quevedo <wally@nats.io>"

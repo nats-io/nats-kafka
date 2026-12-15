@@ -9,9 +9,9 @@ COPY --from=src . /go/src
 RUN <<EOT
   set -e
   cd /go/src
-  FLAGS="--rm-dist"
+  FLAGS="--clean"
   if [[ -z ${GITHUB_TOKEN} ]]; then
-    if [[ ${CI} != "true" ]]; then FLAGS="${FLAGS} --skip-validate --single-target"; fi
+    if [[ ${CI} != "true" ]]; then FLAGS="${FLAGS} --snapshot --single-target"; fi
     goreleaser build ${FLAGS}
   else
     goreleaser release ${FLAGS}

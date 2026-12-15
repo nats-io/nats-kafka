@@ -1,3 +1,5 @@
+version: 2
+
 project_name: nats-kafka
 
 release:
@@ -8,7 +10,7 @@ release:
   draft: true
 
 changelog:
-  skip: true
+  disable: true
 
 builds:
   - main: .
@@ -35,6 +37,10 @@ builds:
     ignore:
       - goos: darwin
         goarch: 386
+      - goos: darwin
+        goarch: arm
+      - goos: windows
+        goarch: arm
       - goos: freebsd
         goarch: arm
       - goos: freebsd
@@ -46,13 +52,15 @@ archives:
   - name_template: '{{.ProjectName}}-{{.Tag}}-{{.Os}}-{{.Arch}}{{if .Arm}}{{.Arm}}{{end}}'
     id: targz-archives
     wrap_in_directory: true
-    format: tar.gz
+    formats:
+      - tar.gz
     files:
       - README.md
       - LICENSE
   - name_template: '{{.ProjectName}}-{{.Tag}}-{{.Os}}-{{.Arch}}{{if .Arm}}{{.Arm}}{{end}}'
     wrap_in_directory: true
-    format: zip
+    formats:
+      - zip
     files:
       - README.md
       - LICENSE
