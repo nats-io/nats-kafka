@@ -17,6 +17,8 @@ package core
 
 import (
 	"fmt"
+	"io"
+	"net"
 	"testing"
 	"time"
 
@@ -730,4 +732,63 @@ func TestBridgeStartsJetStreamDisabled(t *testing.T) {
 	require.NoError(t, tbs.Gnatsd.DisableJetStream())
 
 	require.NoError(t, tbs.StartBridge(connect))
+}
+
+// Kafka being unreachable when the first message for a topic arrives must not
+// break that topic for good: messages after Kafka comes back are delivered.
+func TestNATSToKafkaRecoversWhenKafkaStartsLate(t *testing.T) {
+	subject := nuid.Next()
+	topic := nuid.Next()
+
+	tbs, err := StartTestEnvironmentInfrastructure(false, false, []string{topic})
+	require.NoError(t, err)
+	defer tbs.Close()
+
+	// Point the bridge at a port with nothing listening, standing in for a
+	// broker that is down, and later forward it to the real one.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	brokerAddr := l.Addr().String()
+	l.Close()
+
+	config := conf.DefaultBridgeConfig()
+	config.Logging.Colors = false
+	config.ConnectTimeout = 2000
+	config.NATS = conf.NATSConfig{Servers: []string{tbs.natsURL}, ConnectTimeout: 2000, ReconnectWait: 2000, MaxReconnects: 5}
+	config.Connect = []conf.ConnectorConfig{{Type: "NATSToKafka", Subject: subject, Topic: topic, Brokers: []string{brokerAddr}}}
+	tbs.Bridge = NewNATSKafkaBridge()
+	require.NoError(t, tbs.Bridge.InitializeFromConfig(config))
+	require.NoError(t, tbs.Bridge.Start())
+
+	require.NoError(t, tbs.NC.Publish(subject, []byte("while down")))
+	require.Eventually(t, func() bool {
+		return tbs.Bridge.SafeStats().Connections[0].MessagesIn == 1
+	}, 10*time.Second, 50*time.Millisecond)
+
+	l, err = net.Listen("tcp", brokerAddr)
+	require.NoError(t, err)
+	defer l.Close()
+	go func() {
+		for {
+			in, err := l.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", tbs.KafkaHostPort)
+			if err != nil {
+				in.Close()
+				continue
+			}
+			go func() { io.Copy(out, in); out.Close() }()
+			go func() { io.Copy(in, out); in.Close() }()
+		}
+	}()
+
+	require.NoError(t, tbs.NC.Publish(subject, []byte("after recovery")))
+
+	reader := tbs.CreateReader(topic, 5000)
+	defer reader.Close()
+	_, data, _, err := tbs.GetMessageFromKafka(reader, 10000)
+	require.NoError(t, err)
+	require.Equal(t, "after recovery", string(data))
 }
