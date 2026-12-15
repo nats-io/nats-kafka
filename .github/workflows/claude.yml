@@ -1,7 +1,10 @@
 name: Claude Code
 
-# GITHUB_TOKEN is neutered — all GitHub API access uses the App token instead.
-permissions: {}
+# GITHUB_TOKEN is limited to read-only permissions required by the reusable
+# workflow; all GitHub API writes use the App token instead.
+permissions:
+  contents: read
+  actions: read
 
 on:
   issue_comment:

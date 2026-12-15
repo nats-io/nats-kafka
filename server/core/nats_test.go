@@ -87,3 +87,47 @@ func TestConnectToNATSWithBearerJWT(t *testing.T) {
 	require.NoError(t, connect(userJWT(true)))
 	require.Error(t, connect(userJWT(false)))
 }
+
+func TestConnectToNATSWithNKey(t *testing.T) {
+	ukp, err := nkeys.CreateUser()
+	require.NoError(t, err)
+	upub, err := ukp.PublicKey()
+	require.NoError(t, err)
+	seed, err := ukp.Seed()
+	require.NoError(t, err)
+
+	opts := gnatsd.DefaultTestOptions
+	opts.Port = -1
+	opts.Nkeys = []*gnatsserver.NkeyUser{{Nkey: upub}}
+	s := gnatsd.RunServer(&opts)
+	defer s.Shutdown()
+
+	seedPath := filepath.Join(t.TempDir(), "user.nkey")
+	require.NoError(t, os.WriteFile(seedPath, seed, 0600))
+
+	bridge := NewNATSKafkaBridge()
+	bridge.running = true
+	bridge.config.NATS = conf.NATSConfig{
+		Servers:        []string{s.ClientURL()},
+		ConnectTimeout: 2000,
+		UserNKEY:       seedPath,
+	}
+	err = bridge.connectToNATS()
+	require.NoError(t, err)
+	defer bridge.nats.Close()
+
+	// A missing seed file must fail to connect rather than fall back to
+	// an unauthenticated connection.
+	bridge2 := NewNATSKafkaBridge()
+	bridge2.running = true
+	bridge2.config.NATS = conf.NATSConfig{
+		Servers:        []string{s.ClientURL()},
+		ConnectTimeout: 2000,
+		UserNKEY:       filepath.Join(t.TempDir(), "missing.nkey"),
+	}
+	err = bridge2.connectToNATS()
+	require.Error(t, err)
+	if bridge2.nats != nil {
+		bridge2.nats.Close()
+	}
+}

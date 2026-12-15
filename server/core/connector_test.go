@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Shopify/sarama"
+	"github.com/IBM/sarama"
 	"github.com/nats-io/nats.go"
 
 	"github.com/nats-io/nats-kafka/server/conf"

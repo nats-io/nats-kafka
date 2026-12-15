@@ -26,7 +26,7 @@ import (
 
 	"github.com/riferrei/srclient"
 
-	"github.com/Shopify/sarama"
+	"github.com/IBM/sarama"
 	"github.com/nats-io/nats-kafka/server/conf"
 )
 
@@ -63,6 +63,10 @@ func IsTopicExist(err error) bool {
 
 // NewProducer returns a new Kafka Producer.
 func NewProducer(cc conf.ConnectorConfig, bc conf.NATSKafkaBridgeConfig, topic string) (Producer, error) {
+	if cc.IAM.Enable && cc.IAM.Region == "" {
+		return nil, fmt.Errorf("IAM authentication is enabled but iam.region is not set")
+	}
+
 	sc := sarama.NewConfig()
 	sc.Producer.Return.Successes = true
 	sc.Net.DialTimeout = time.Duration(bc.ConnectTimeout) * time.Millisecond
@@ -86,7 +90,7 @@ func NewProducer(cc conf.ConnectorConfig, bc conf.NATSKafkaBridgeConfig, topic s
 		}
 		sc.Net.SASL.User = cc.SASL.User
 		sc.Net.SASL.Password = cc.SASL.Password
-	} else if cc.IAM.Enable && cc.IAM.Region != "" {
+	} else if cc.IAM.Enable {
 		sc.Net.SASL.Enable = true
 		sc.Net.SASL.Mechanism = sarama.SASLTypeOAuth
 		sc.Net.SASL.TokenProvider = &MSKAccessTokenProvider{Region: cc.IAM.Region}

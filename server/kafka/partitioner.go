@@ -19,7 +19,7 @@ package kafka
 import (
 	"fmt"
 
-	"github.com/Shopify/sarama"
+	"github.com/IBM/sarama"
 	cmap "github.com/orcaman/concurrent-map"
 )
 

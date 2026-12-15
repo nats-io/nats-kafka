@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Shopify/sarama"
+	"github.com/IBM/sarama"
 	"github.com/riferrei/srclient"
 	"github.com/santhosh-tekuri/jsonschema/v5"
 
@@ -77,6 +77,10 @@ type saramaConsumer struct {
 
 // NewConsumer returns a new Kafka Consumer.
 func NewConsumer(cc conf.ConnectorConfig, dialTimeout time.Duration) (Consumer, error) {
+	if cc.IAM.Enable && cc.IAM.Region == "" {
+		return nil, fmt.Errorf("IAM authentication is enabled but iam.region is not set")
+	}
+
 	sc := sarama.NewConfig()
 	sc.Net.DialTimeout = dialTimeout
 	sc.ClientID = "nats-kafka-consumer"
@@ -95,7 +99,7 @@ func NewConsumer(cc conf.ConnectorConfig, dialTimeout time.Duration) (Consumer, 
 		}
 		sc.Net.SASL.User = cc.SASL.User
 		sc.Net.SASL.Password = cc.SASL.Password
-	} else if cc.IAM.Enable && cc.IAM.Region != "" {
+	} else if cc.IAM.Enable {
 		sc.Net.SASL.Enable = true
 		sc.Net.SASL.Mechanism = sarama.SASLTypeOAuth
 		sc.Net.SASL.TokenProvider = &MSKAccessTokenProvider{Region: cc.IAM.Region}
@@ -330,7 +334,7 @@ func (c *saramaConsumer) ConsumeClaim(sess sarama.ConsumerGroupSession, claim sa
 
 		// Should return when `session.Context()` is done.
 		// If not, will raise `ErrRebalanceInProgress` or `read tcp <ip>:<port>: i/o timeout` when kafka rebalance. see:
-		// https://github.com/Shopify/sarama/issues/1192
+		// https://github.com/IBM/sarama/issues/1192
 		case <-sess.Context().Done():
 			return nil
 		}
