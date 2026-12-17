@@ -23,24 +23,10 @@ import (
 
 	nats "github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
-	stan "github.com/nats-io/stan.go"
 )
 
 func (server *NATSKafkaBridge) natsError(nc *nats.Conn, sub *nats.Subscription, err error) {
 	server.logger.Warnf("nats error %s", err.Error())
-}
-
-func (server *NATSKafkaBridge) stanConnectionLost(sc stan.Conn, err error) {
-	if !server.checkRunning() {
-		return
-	}
-	server.logger.Warnf("nats streaming disconnected")
-
-	server.natsLock.Lock()
-	server.stan = nil // we lost stan
-	server.natsLock.Unlock()
-
-	server.checkConnections()
 }
 
 func (server *NATSKafkaBridge) natsDisconnected(nc *nats.Conn) {
@@ -142,44 +128,6 @@ func (server *NATSKafkaBridge) connectToNATS() error {
 	}
 
 	server.nats = nc
-	return nil
-}
-
-// assumes the lock is held by the caller
-func (server *NATSKafkaBridge) connectToSTAN() error {
-	server.natsLock.Lock()
-	defer server.natsLock.Unlock()
-
-	if server.stan != nil {
-		return nil // already connected
-	}
-
-	if server.config.STAN.ClusterID == "" {
-		server.logger.Noticef("skipping NATS streaming connection, not configured")
-		return nil
-	}
-
-	server.logger.Noticef("connecting to NATS streaming")
-	config := server.config.STAN
-	if config.DiscoverPrefix == "" {
-		config.DiscoverPrefix = stan.DefaultDiscoverPrefix
-	}
-
-	sc, err := stan.Connect(config.ClusterID, config.ClientID,
-		stan.NatsConn(server.nats),
-		stan.PubAckWait(time.Duration(config.PubAckWait)*time.Millisecond),
-		stan.MaxPubAcksInflight(config.MaxPubAcksInflight),
-		stan.ConnectWait(time.Duration(config.ConnectWait)*time.Millisecond),
-		stan.SetConnectionLostHandler(server.stanConnectionLost),
-		func(o *stan.Options) error {
-			o.DiscoverPrefix = config.DiscoverPrefix
-			return nil
-		})
-	if err != nil {
-		return err
-	}
-	server.stan = sc
-
 	return nil
 }
 

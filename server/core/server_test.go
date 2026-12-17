@@ -29,10 +29,8 @@ import (
 	"github.com/nats-io/nats-kafka/server/kafka"
 	gnatsserver "github.com/nats-io/nats-server/v2/server"
 	gnatsd "github.com/nats-io/nats-server/v2/test"
-	nss "github.com/nats-io/nats-streaming-server/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nuid"
-	"github.com/nats-io/stan.go"
 )
 
 const (
@@ -49,18 +47,13 @@ const (
 type TestEnv struct {
 	Config        *conf.NATSKafkaBridgeConfig
 	Gnatsd        *gnatsserver.Server
-	Stan          *nss.StanServer
 	KafkaHostPort string
 
 	NC *nats.Conn            // for bypassing the bridge
-	SC stan.Conn             // for bypassing the bridge
 	JS nats.JetStreamContext // for bypassing the bridge
 
-	natsPort       int
-	natsURL        string
-	clusterName    string
-	clientID       string // we keep this so we stay the same on reconnect
-	bridgeClientID string
+	natsPort int
+	natsURL  string
 
 	Bridge *NATSKafkaBridge
 
@@ -226,7 +219,7 @@ func StartTestEnvironmentWithSources(connections []conf.ConnectorConfig) (*TestE
 	return tbs, err
 }
 
-// StartTestEnvironmentInfrastructure creates the kafka server, Nats and streaming
+// StartTestEnvironmentInfrastructure creates the kafka server and NATS
 // but does not start a bridge, you can use StartBridge to start a bridge afterward
 func StartTestEnvironmentInfrastructure(useSASL, useTLS bool, topics []string) (*TestEnv, error) {
 	tbs := &TestEnv{}
@@ -263,7 +256,7 @@ func StartTestEnvironmentInfrastructure(useSASL, useTLS bool, topics []string) (
 		}
 	}
 
-	err = tbs.StartNATSandStan(-1, nuid.Next(), nuid.Next(), nuid.Next())
+	err = tbs.StartNATS(-1)
 	if err != nil {
 		tbs.Close()
 		return nil, err
@@ -287,14 +280,6 @@ func (tbs *TestEnv) StartBridge(connections []conf.ConnectorConfig) error {
 		ConnectTimeout: 2000,
 		ReconnectWait:  2000,
 		MaxReconnects:  5,
-	}
-	config.STAN = conf.NATSStreamingConfig{
-		ClusterID:          tbs.clusterName,
-		ClientID:           tbs.bridgeClientID,
-		PubAckWait:         5000,
-		DiscoverPrefix:     stan.DefaultDiscoverPrefix,
-		MaxPubAcksInflight: stan.DefaultMaxPubAcksInflight,
-		ConnectWait:        2000,
 	}
 	config.JetStream = conf.JetStreamConfig{
 		MaxWait:                5000,
@@ -357,8 +342,8 @@ func (tbs *TestEnv) StartBridge(connections []conf.ConnectorConfig) error {
 	return nil
 }
 
-// StartNATSandStan starts up the nats and stan servers
-func (tbs *TestEnv) StartNATSandStan(port int, clusterID string, clientID string, bridgeClientID string) error {
+// StartNATS starts up the nats server
+func (tbs *TestEnv) StartNATS(port int) error {
 	var err error
 	opts := gnatsd.DefaultTestOptions
 	opts.Port = port
@@ -393,26 +378,6 @@ func (tbs *TestEnv) StartNATSandStan(port int, clusterID string, clientID string
 	}
 
 	tbs.natsPort = opts.Port
-	tbs.clusterName = clusterID
-	sOpts := nss.GetDefaultOptions()
-	sOpts.ID = tbs.clusterName
-	sOpts.NATSServerURL = tbs.natsURL
-
-	if tbs.useTLS {
-		sOpts.ClientCA = caFile
-	}
-
-	nOpts := nss.DefaultNatsServerOptions
-	nOpts.Port = -1
-
-	s, err := nss.RunServerWithOpts(sOpts, &nOpts)
-	if err != nil {
-		return err
-	}
-
-	tbs.Stan = s
-	tbs.clientID = clientID
-	tbs.bridgeClientID = bridgeClientID
 
 	var nc *nats.Conn
 
@@ -427,12 +392,6 @@ func (tbs *TestEnv) StartNATSandStan(port int, clusterID string, clientID string
 	}
 
 	tbs.NC = nc
-
-	sc, err := stan.Connect(tbs.clusterName, tbs.clientID, stan.NatsConn(tbs.NC))
-	if err != nil {
-		return err
-	}
-	tbs.SC = sc
 
 	js, err := nc.JetStream()
 	if err != nil {
@@ -451,18 +410,10 @@ func (tbs *TestEnv) StopBridge() {
 	}
 }
 
-// StopNATS shuts down the NATS and Stan servers
+// StopNATS shuts down the NATS server
 func (tbs *TestEnv) StopNATS() error {
-	if tbs.SC != nil {
-		tbs.SC.Close()
-	}
-
 	if tbs.NC != nil {
 		tbs.NC.Close()
-	}
-
-	if tbs.Stan != nil {
-		tbs.Stan.Shutdown()
 	}
 
 	if tbs.Gnatsd != nil {
@@ -472,25 +423,17 @@ func (tbs *TestEnv) StopNATS() error {
 	return nil
 }
 
-// RestartNATS shuts down the NATS and stan server and then starts it again
+// RestartNATS shuts down the NATS server and then starts it again
 func (tbs *TestEnv) RestartNATS() error {
-	if tbs.SC != nil {
-		tbs.SC.Close()
-	}
-
 	if tbs.NC != nil {
 		tbs.NC.Close()
-	}
-
-	if tbs.Stan != nil {
-		tbs.Stan.Shutdown()
 	}
 
 	if tbs.Gnatsd != nil {
 		tbs.Gnatsd.Shutdown()
 	}
 
-	err := tbs.StartNATSandStan(tbs.natsPort, tbs.clusterName, tbs.clientID, tbs.bridgeClientID)
+	err := tbs.StartNATS(tbs.natsPort)
 	if err != nil {
 		return err
 	}
@@ -505,16 +448,8 @@ func (tbs *TestEnv) Close() {
 		tbs.Bridge.Stop()
 	}
 
-	if tbs.SC != nil {
-		tbs.SC.Close()
-	}
-
 	if tbs.NC != nil {
 		tbs.NC.Close()
-	}
-
-	if tbs.Stan != nil {
-		tbs.Stan.Shutdown()
 	}
 
 	if tbs.Gnatsd != nil {

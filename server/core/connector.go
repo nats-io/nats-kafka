@@ -33,7 +33,6 @@ import (
 	"github.com/nats-io/nats-kafka/server/kafka"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nuid"
-	"github.com/nats-io/stan.go"
 )
 
 // Connector is the abstraction for all of the bridge connector types
@@ -49,34 +48,16 @@ type Connector interface {
 	Stats() ConnectorStats
 }
 
-func validateStanConfig(config *conf.ConnectorConfig) error {
-	if config.Channel == "" {
-		return fmt.Errorf("STAN channel name not specified for config type %q - ID %q",
-			config.Type, config.ID)
-	}
-	return nil
-}
-
 // CreateConnector builds a connector from the supplied configuration
 func CreateConnector(config conf.ConnectorConfig, bridge *NATSKafkaBridge) (Connector, error) {
 	switch config.Type {
 	case conf.NATSToKafka:
 		return NewNATS2KafkaConnector(bridge, config), nil
-	case conf.STANToKafka:
-		if err := validateStanConfig(&config); err != nil {
-			return nil, err
-		}
-		return NewStan2KafkaConnector(bridge, config), nil
 	case conf.JetStreamToKafka:
 		return NewJetStream2KafkaConnector(bridge, config), nil
 
 	case conf.KafkaToNATS:
 		return NewKafka2NATSConnector(bridge, config), nil
-	case conf.KafkaToStan:
-		if err := validateStanConfig(&config); err != nil {
-			return nil, err
-		}
-		return NewKafka2StanConnector(bridge, config), nil
 	case conf.KafkaToJetStream:
 		return NewKafka2JetStreamConnector(bridge, config), nil
 	default:
@@ -109,7 +90,7 @@ func (conn *BridgeConnector) Shutdown() error {
 }
 
 // CheckConnections is a no-op, designed for overriding
-// This is called when nats or stan goes down
+// This is called when nats goes down
 // the connector should return an error if it has to be shut down
 func (conn *BridgeConnector) CheckConnections() error {
 	return nil
@@ -158,10 +139,6 @@ func (conn *BridgeConnector) jetStreamMessageHandler(msg kafka.Message) error {
 	nMsg.Data = msg.Value
 	_, err := conn.bridge.JetStream().PublishMsg(nMsg)
 	return err
-}
-
-func (conn *BridgeConnector) stanMessageHandler(msg kafka.Message) error {
-	return conn.bridge.Stan().Publish(conn.dest(msg), msg.Value)
 }
 
 func (conn *BridgeConnector) natsMessageHandler(msg kafka.Message) error {
@@ -282,7 +259,7 @@ func (conn *BridgeConnector) subscribeToNATS(subject string, queueName string) (
 	}
 
 	if conn.bridge.NATS() == nil {
-		return nil, fmt.Errorf("bridge not configured to use NATS streaming")
+		return nil, fmt.Errorf("bridge not configured to use NATS")
 	}
 
 	if queueName == "" {
@@ -290,67 +267,6 @@ func (conn *BridgeConnector) subscribeToNATS(subject string, queueName string) (
 	}
 
 	return conn.bridge.NATS().QueueSubscribe(subject, queueName, callback)
-}
-
-// subscribeToChannel uses the bridges STAN connection to subscribe based on
-// the config The start position/time and durable name are optional
-func (conn *BridgeConnector) subscribeToChannel() (stan.Subscription, error) {
-	if conn.bridge.Stan() == nil {
-		return nil, fmt.Errorf("bridge not configured to use NATS streaming")
-	}
-
-	options := []stan.SubscriptionOption{}
-
-	if conn.config.DurableName != "" {
-		options = append(options, stan.DurableName(conn.config.DurableName))
-	}
-
-	if conn.config.StartAtTime != 0 {
-		t := time.Unix(conn.config.StartAtTime, 0)
-		options = append(options, stan.StartAtTime(t))
-	} else if conn.config.StartAtSequence == -1 {
-		options = append(options, stan.StartWithLastReceived())
-	} else if conn.config.StartAtSequence > 0 {
-		options = append(options, stan.StartAtSequence(uint64(conn.config.StartAtSequence)))
-	} else {
-		options = append(options, stan.DeliverAllAvailable())
-	}
-
-	options = append(options, stan.SetManualAckMode())
-	traceEnabled := conn.bridge.Logger().TraceEnabled()
-
-	callback := func(msg *stan.Msg) {
-		start := time.Now()
-		l := int64(len(msg.Data))
-
-		if traceEnabled {
-			conn.bridge.Logger().Tracef("%s received message", conn.String())
-		}
-
-		key := conn.calculateKey(conn.config.Channel, conn.config.DurableName)
-		err := conn.writer(msg).Write(kafka.Message{
-			Key:   key,
-			Value: msg.Data,
-		})
-
-		if err != nil {
-			conn.stats.AddMessageIn(l)
-			conn.bridge.Logger().Errorf("connector publish failure, %s, %s", conn.String(), err.Error())
-		} else {
-			if traceEnabled {
-				conn.bridge.Logger().Tracef("%s wrote message to kafka with key %s", conn.String(), string(key))
-			}
-			msg.Ack()
-			if traceEnabled {
-				conn.bridge.Logger().Tracef("%s acked message to kafka", conn.String())
-			}
-			conn.stats.AddRequest(l, l, time.Since(start))
-		}
-	}
-
-	sub, err := conn.bridge.Stan().Subscribe(conn.config.Channel, callback, options...)
-
-	return sub, err
 }
 
 // set up a JetStream subscription, assumes the lock is held

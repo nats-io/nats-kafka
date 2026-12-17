@@ -28,7 +28,6 @@ import (
 	"github.com/nats-io/nats-kafka/server/conf"
 	"github.com/nats-io/nats-kafka/server/logging"
 	nats "github.com/nats-io/nats.go"
-	stan "github.com/nats-io/stan.go"
 )
 
 // Version specifies the command version. This should be set at compile time.
@@ -46,7 +45,6 @@ type NATSKafkaBridge struct {
 
 	natsLock sync.Mutex
 	nats     *nats.Conn
-	stan     stan.Conn
 	js       nats.JetStreamContext
 
 	connectors []Connector
@@ -161,9 +159,6 @@ func (server *NATSKafkaBridge) Start() error {
 		return err
 	}
 
-	if err := server.connectToSTAN(); err != nil {
-		return err
-	}
 	if err := server.connectToJetStream(); err != nil {
 		return err
 	}
@@ -204,13 +199,6 @@ func (server *NATSKafkaBridge) Stop() {
 		if err != nil {
 			server.logger.Noticef("error shutting down connector %s", err.Error())
 		}
-	}
-
-	// Shutdown STAN connection first, since it needs NATS connection to send
-	// the close protocol.
-	if server.stan != nil {
-		server.stan.Close()
-		server.logger.Noticef("disconnected from NATS streaming")
 	}
 
 	if server.nats != nil {
@@ -267,13 +255,6 @@ func (server *NATSKafkaBridge) NATS() *nats.Conn {
 	return server.nats
 }
 
-// Stan hosts a shared streaming connection for the connectors
-func (server *NATSKafkaBridge) Stan() stan.Conn {
-	server.natsLock.Lock()
-	defer server.natsLock.Unlock()
-	return server.stan
-}
-
 // JetStream hosts a shared JetStream connection for the connectors
 func (server *NATSKafkaBridge) JetStream() nats.JetStreamContext {
 	server.natsLock.Lock()
@@ -291,22 +272,6 @@ func (server *NATSKafkaBridge) CheckNATS() bool {
 	}
 
 	return false
-}
-
-// CheckStan returns true if the bridge is connected to stan
-func (server *NATSKafkaBridge) CheckStan() bool {
-	server.natsLock.Lock()
-	defer server.natsLock.Unlock()
-
-	if server.nats != nil {
-		ok := server.nats.ConnectedUrl() != ""
-
-		if !ok {
-			return false
-		}
-	}
-
-	return server.stan != nil
 }
 
 // CheckJetStream returns true if the bridge is connected to JetStream
@@ -421,20 +386,6 @@ func (server *NATSKafkaBridge) ensureReconnectTimer() {
 			server.ensureReconnectTimer()
 			// Until we get a NATS connection, no point in continuing.
 			return
-		}
-
-		// Make sure stan is up, if it should be
-		if server.stan == nil {
-			server.logger.Noticef("trying to reconnect to nats streaming")
-			err := server.connectToSTAN() // this may be a no-op if server.stan == nil was true but is not true once we get the lock in the connect
-
-			if err != nil {
-				server.logger.Noticef("error restarting streaming connection, will retry in %d milliseconds: %v", interval, err.Error())
-				server.reconnectTimer = nil
-				server.ensureReconnectTimer()
-				// Until we get a STAN connection, no point in continuing.
-				return
-			}
 		}
 
 		// Do all the reconnects
