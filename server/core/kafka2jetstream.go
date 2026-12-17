@@ -59,7 +59,7 @@ func (conn *Kafka2JetStreamConnector) Start() error {
 		conn.bridge.Logger().Noticef(s.NetInfo())
 	}
 
-	cb, err := conn.setUpListener(conn.reader, conn.jetStreamMessageHandler)
+	cb, err := conn.setUpListener(conn, conn.reader, conn.jetStreamMessageHandler)
 	if err != nil {
 		return err
 	}
