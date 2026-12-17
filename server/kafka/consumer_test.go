@@ -17,6 +17,7 @@
 package kafka
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/IBM/sarama"
 	"github.com/nats-io/nats-kafka/server/conf"
+	"github.com/nats-io/nuid"
 	"github.com/stretchr/testify/require"
 
 	//lint:ignore SA1019 legacy protobuf v1 API; migration tracked separately
@@ -211,4 +213,70 @@ func TestNewConsumerIAMRequiresRegion(t *testing.T) {
 	_, err := NewConsumer(cc, time.Second)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "iam.region")
+}
+
+// A connector shutting down between Fetch and Commit closes a group consumer
+// whose claim is still waiting for the commit. Close must not crash the
+// process, and the uncommitted message must go to the next group member.
+func TestGroupConsumerCloseWithUncommittedMessage(t *testing.T) {
+	brokers := []string{"localhost:9092"}
+	topic := nuid.Next()
+	cc := conf.ConnectorConfig{Brokers: brokers, Topic: topic, GroupID: nuid.Next()}
+
+	man, err := NewManager(cc, conf.DefaultBridgeConfig())
+	require.NoError(t, err)
+	require.NoError(t, man.CreateTopic(topic, 1, 1))
+	man.Close()
+
+	prod, err := NewProducer(cc, conf.DefaultBridgeConfig(), topic)
+	require.NoError(t, err)
+	defer prod.Close()
+
+	fetch := func(c Consumer, timeout time.Duration) (Message, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		return c.Fetch(ctx)
+	}
+
+	cons, err := NewConsumer(cc, 5*time.Second)
+	require.NoError(t, err)
+
+	// A new group starts at the newest offset, so keep producing until the
+	// group has joined and a message comes through.
+	var first Message
+	for i := 0; ; i++ {
+		require.Less(t, i, 30, "group never received a message")
+		require.NoError(t, prod.Write(Message{Value: []byte("first")}))
+		if first, err = fetch(cons, time.Second); err == nil {
+			break
+		}
+	}
+	require.NoError(t, cons.Commit(context.Background(), first))
+
+	require.NoError(t, prod.Write(Message{Value: []byte("uncommitted")}))
+	var pending Message
+	for {
+		pending, err = fetch(cons, 10*time.Second)
+		require.NoError(t, err)
+		if string(pending.Value) == "uncommitted" {
+			break
+		}
+		require.NoError(t, cons.Commit(context.Background(), pending))
+	}
+
+	closed := make(chan error, 1)
+	go func() { closed <- cons.Close() }()
+	select {
+	case err := <-closed:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("Close did not return")
+	}
+
+	next, err := NewConsumer(cc, 5*time.Second)
+	require.NoError(t, err)
+	defer next.Close()
+	got, err := fetch(next, 30*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "uncommitted", string(got.Value))
 }

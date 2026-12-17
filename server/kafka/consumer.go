@@ -67,6 +67,7 @@ type saramaConsumer struct {
 	commitCh     chan *sarama.ConsumerMessage
 	consumeErrCh chan error
 
+	ctx    context.Context
 	cancel context.CancelFunc
 
 	schemaRegistryOn     bool
@@ -161,17 +162,19 @@ func NewConsumer(cc conf.ConnectorConfig, dialTimeout time.Duration) (Consumer, 
 		cons.commitCh = make(chan *sarama.ConsumerMessage)
 		cons.consumeErrCh = make(chan error)
 
-		ctx := context.Background()
-		ctx, cons.cancel = context.WithCancel(ctx)
+		cons.ctx, cons.cancel = context.WithCancel(context.Background())
 
-		go func(topic string) {
+		go func(ctx context.Context, topic string) {
 			topics := []string{topic}
-			for {
+			for ctx.Err() == nil {
 				if err := cons.cg.Consume(ctx, topics, cons); err != nil {
-					cons.consumeErrCh <- err
+					select {
+					case cons.consumeErrCh <- err:
+					case <-ctx.Done():
+					}
 				}
 			}
-		}(cc.Topic)
+		}(cons.ctx, cc.Topic)
 	} else {
 		c, err := sarama.NewConsumer(cc.Brokers, sc)
 		if err != nil {
@@ -297,8 +300,8 @@ func (c *saramaConsumer) GroupMode() bool {
 // Close closes the underlying Kafka consumer connection.
 func (c *saramaConsumer) Close() error {
 	if c.groupMode {
-		close(c.fetchCh)
-		close(c.commitCh)
+		// Claim goroutines may still be blocked on fetchCh or commitCh, so the
+		// channels stay open and cancelling the context releases them.
 		c.cancel()
 		return c.cg.Close()
 	}
@@ -326,11 +329,22 @@ func (c *saramaConsumer) ConsumeClaim(sess sarama.ConsumerGroupSession, claim sa
 
 	for {
 		select {
-		case cmsg := <-claim.Messages():
-			c.fetchCh <- cmsg
+		case cmsg, ok := <-claim.Messages():
+			if !ok {
+				return nil
+			}
+			select {
+			case c.fetchCh <- cmsg:
+			case <-c.ctx.Done():
+				return nil
+			}
 
-			cmsg = <-c.commitCh
-			sess.MarkMessage(cmsg, "")
+			select {
+			case cmsg = <-c.commitCh:
+				sess.MarkMessage(cmsg, "")
+			case <-c.ctx.Done():
+				return nil
+			}
 
 		// Should return when `session.Context()` is done.
 		// If not, will raise `ErrRebalanceInProgress` or `read tcp <ip>:<port>: i/o timeout` when kafka rebalance. see:
