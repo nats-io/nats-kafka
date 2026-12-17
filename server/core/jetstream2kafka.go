@@ -29,7 +29,7 @@ type JetStream2KafkaConnector struct {
 	sub *nats.Subscription
 }
 
-// NewJetStream2KafkaConnector create a new stan to kafka
+// NewJetStream2KafkaConnector create a new jetstream to kafka
 func NewJetStream2KafkaConnector(bridge *NATSKafkaBridge, config conf.ConnectorConfig) Connector {
 	connector := &JetStream2KafkaConnector{}
 	connector.init(bridge, config, config.Topic, fmt.Sprintf("JetStream:%s to Kafka:%s", config.Subject, config.Topic))
@@ -78,7 +78,7 @@ func (conn *JetStream2KafkaConnector) Shutdown() error {
 	return nil
 }
 
-// CheckConnections ensures the nats/stan connection and report an error if it is down
+// CheckConnections ensures the nats connection and report an error if it is down
 func (conn *JetStream2KafkaConnector) CheckConnections() error {
 	if !conn.bridge.CheckJetStream() {
 		return fmt.Errorf("%s connector requires nats jetstream to be available", conn.String())

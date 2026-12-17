@@ -100,7 +100,7 @@ func (conn *Kafka2NATSConnector) Shutdown() error {
 	return nil // ignore the disconnect error
 }
 
-// CheckConnections ensures the nats/stan connection and report an error if it is down
+// CheckConnections ensures the nats connection and report an error if it is down
 func (conn *Kafka2NATSConnector) CheckConnections() error {
 	if !conn.bridge.CheckNATS() {
 		return fmt.Errorf("%s connector requires nats to be available", conn.String())

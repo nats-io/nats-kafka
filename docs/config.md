@@ -9,7 +9,6 @@ The bridge uses a single configuration file passed on the command line or enviro
 * [Logging](#logging)
 * [Monitoring](#monitoring)
 * [NATS](#nats)
-* [NATS Streaming](#stan)
 * [JetStream](#js)
 * [Connectors](#connectors)
 
@@ -51,7 +50,7 @@ can currently contain settings for:
 
 ## TLS <a name="tls"></a>
 
-NATS, streaming, Kafka and HTTP configurations all take an optional TLS setting. The TLS configuration takes three possible settings:
+NATS, Kafka and HTTP configurations all take an optional TLS setting. The TLS configuration takes three possible settings:
 
 * `root` - file path to a CA root certificate store, used for NATS connections
 * `cert` - file path to a server certificate, used for HTTPS monitoring and optionally for client side certificates with NATS
@@ -160,28 +159,6 @@ NATS can be configured with the following properties:
 * `usernkey` - (optional) the path to an NKey seed file for connecting to NATs.
 * `userbearerjwt` - (optional) the path to a file holding a bearer user JWT, either bare or as a credentials file. The JWT must be issued as a bearer token, since no seed is used to sign the server nonce. The file is read on every connect.
 
-<a name="stan"></a>
-
-## NATS Streaming
-
-The bridge makes a single connection to a NATS streaming server. This connection is shared by all connectors. Configuration is through the `stan` section of the config file:
-
-```yaml
-stan: {
-  ClusterID: "test-cluster"
-  ClientID: "kafkabridge"
-}
-```
-
-NATS streaming can be configured with the following properties:
-
-* `clusterid` - the cluster id for the NATS streaming server.
-* `clientid` - the client id for the bridge, shared by all connections.
-* `pubackwait` - the time, in milliseconds, to wait before a publish fails due to a timeout.
-* `discoverprefix` - the discover prefix for the streaming server.
-* `maxpubacksinflight` - maximum pub ACK messages that can be in flight for this connection.
-* `connectwait` - the time, in milliseconds, to wait before failing to connect to the streaming server.
-
 <a name="js"></a>
 
 ## JetStream
@@ -239,11 +216,9 @@ connect: [
 The most important property in the connector configuration is the `type`. The type determines which kind of connector is instantiated. Available, uni-directional, types include:
 
 * `KafkaToNATS` - a topic to NATS connector
-* `KafkaToStan` - a topic to NATS Streaming connector
 * `KafkaToJetStream` - a topic to JetStream connector
 
 * `NATSToKafka` - a NATS to topic connector
-* `STANToKafka` - a NATS Streaming to topic connector
 * `JetStreamToKafka` - a JetStream to topic connector
 
 All connectors can have an optional id, which is used in monitoring:
@@ -259,18 +234,11 @@ For JetStream connections, specify:
 
 * `subject` - for NATS/JetStream the subject to subscribe/publish to, depending on the connections direction.
 * `queuename` - (optional) the queue group to use in subscriptions, this is optional but useful for load balancing.
-* `durablename` - (optional) durable name for the NATS Streaming/JetStream subscription (if appropriate.)
-* `startatsequence` - (optional) for NATS Streaming/JetStream start position, use -1 for start with last received, 0 for deliver all available (the default.)
-* `startattime` - (optional) for NATS Streaming/JetStream the start position as a time, in Unix seconds since the epoch, mutually exclusive with `startatsequence`.
+* `durablename` - (optional) durable name for the JetStream subscription (if appropriate.)
+* `startatsequence` - (optional) for JetStream start position, use -1 for start with last received, 0 for deliver all available (the default.)
+* `startattime` - (optional) for JetStream the start position as a time, in Unix seconds since the epoch, mutually exclusive with `startatsequence`.
 
 Keep in mind that NATS queue groups do not guarantee ordering, since the queue subscribers can be on different nats-servers in a cluster. So if you have to bridges running with connectors on the same NATS queue/subject pair and have a high message rate you may get messages in the Kafka topic out of order.
-
-For NATS Streaming connections, there is a single required setting and several optional ones:
-
-* `channel` - the NATS Streaming channel to subscribe/publish to.
-* `durablename` - (optional) durable name for the NATS Streaming/JetStream subscription (if appropriate.)
-* `startatsequence` - (optional) for NATS Streaming/JetStream start position, use -1 for start with last received, 0 for deliver all available (the default.)
-* `startattime` - (optional) for NATS Streaming/JetStream the start position as a time, in Unix seconds since the epoch, mutually exclusive with `startatsequence`.
 
 All connectors must specify Kafka connection properties, with a few optional settings available as well:
 
@@ -301,6 +269,4 @@ Available key types are:
 
 If unset, an empty key is assigned during translation from NATS to Kafka. If the regex types are used and they don't match, an empty key is used.
 
-For NATS Streaming connections channel is treated as the subject and durable name is treated as the reply to, so that reply key type will use the durable name as the key.
-
-Every destination, may it be channel, subject or topic may be set using a go template that gets the message as data. e.g `topic: "{{ .Subject }}"`. Two template functions are available: replace (`"{{ .Subject | replace \"event\" \"message\" }}`) and substring (`"{{ .Subject | substring 0 5 }}"`)
+Every destination, may it be subject or topic may be set using a go template that gets the message as data. e.g `topic: "{{ .Subject }}"`. Two template functions are available: replace (`"{{ .Subject | replace \"event\" \"message\" }}`) and substring (`"{{ .Subject | substring 0 5 }}"`)
