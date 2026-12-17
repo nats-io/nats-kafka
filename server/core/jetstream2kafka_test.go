@@ -958,3 +958,57 @@ func TestJetStreamSourcesConsumedByKafka(t *testing.T) {
 	require.Equal(t, int64(0), connStats.Disconnects)
 	require.True(t, connStats.Connected)
 }
+
+// A message the bridge fails to write to Kafka must stay unacked so JetStream
+// redelivers it, or it is lost.
+func TestJetStreamMessageNotAckedWhenKafkaWriteFails(t *testing.T) {
+	prefix := nuid.Next()
+	okTopic := prefix + ".ok"
+	stream := nuid.Next()
+	durable := nuid.Next()
+
+	connect := []conf.ConnectorConfig{
+		{
+			Type:        "JetStreamToKafka",
+			Subject:     prefix + ".>",
+			Topic:       "{{ .Subject }}",
+			DurableName: durable,
+		},
+	}
+
+	tbs, err := StartTestEnvironmentInfrastructure(false, false, []string{okTopic})
+	require.NoError(t, err)
+	defer tbs.Close()
+
+	_, err = tbs.JS.AddStream(&nats.StreamConfig{Name: stream, Subjects: []string{prefix + ".>"}})
+	require.NoError(t, err)
+	// A short ack wait so the test sees redelivery quickly.
+	_, err = tbs.JS.AddConsumer(stream, &nats.ConsumerConfig{
+		Durable:        durable,
+		DeliverSubject: nats.NewInbox(),
+		DeliverPolicy:  nats.DeliverAllPolicy,
+		AckPolicy:      nats.AckExplicitPolicy,
+		AckWait:        time.Second,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, tbs.StartBridge(connect))
+
+	// "$" is not allowed in a Kafka topic name, so this write fails.
+	_, err = tbs.JS.Publish(prefix+".bad$", []byte("bad"))
+	require.NoError(t, err)
+	_, err = tbs.JS.Publish(okTopic, []byte("ok"))
+	require.NoError(t, err)
+
+	reader := tbs.CreateReader(okTopic, 5000)
+	defer reader.Close()
+	_, data, _, err := tbs.GetMessageFromKafka(reader, 10000)
+	require.NoError(t, err)
+	require.Equal(t, "ok", string(data))
+
+	time.Sleep(3 * time.Second)
+	ci, err := tbs.JS.ConsumerInfo(stream, durable)
+	require.NoError(t, err)
+	require.Equal(t, 1, ci.NumAckPending, "the failed message should stay pending")
+	require.Positive(t, ci.NumRedelivered, "the failed message should be redelivered")
+}
