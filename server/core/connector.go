@@ -515,14 +515,14 @@ func (conn *BridgeConnector) writer(msg interface{}) kafka.Producer {
 	if !ok {
 		sp, err := kafka.NewProducer(conn.config, conn.bridge.config, t)
 		if err != nil {
-			w = kafka.NewErroredProducer(fmt.Errorf("failed to create producer: %w", err))
-		} else {
-			w = sp
+			// Not cached, so a later message retries once Kafka is reachable.
+			return kafka.NewErroredProducer(fmt.Errorf("failed to create producer: %w", err))
 		}
-		if s, ok := w.(interface{ NetInfo() string }); ok {
+		if s, ok := sp.(interface{ NetInfo() string }); ok {
 			conn.bridge.Logger().Noticef(s.NetInfo())
 		}
 
+		w = sp
 		conn.writers.Store(h, w)
 	}
 	return w.(kafka.Producer)
