@@ -1,6 +1,8 @@
 #syntax=docker/dockerfile-upstream:1.4
 FROM --platform=$BUILDPLATFORM goreleaser
 
+ENV GOTOOLCHAIN=go1.27.5
+
 ARG CI
 ARG GITHUB_TOKEN
 
