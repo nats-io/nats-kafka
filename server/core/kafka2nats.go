@@ -59,7 +59,7 @@ func (conn *Kafka2NATSConnector) Start() error {
 		conn.bridge.Logger().Noticef(s.NetInfo())
 	}
 
-	cb, err := conn.setUpListener(conn.reader, conn.natsMessageHandler)
+	cb, err := conn.setUpListener(conn, conn.reader, conn.natsMessageHandler)
 	if err != nil {
 		return err
 	}

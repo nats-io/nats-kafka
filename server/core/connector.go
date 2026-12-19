@@ -346,7 +346,10 @@ func (conn *BridgeConnector) subscribeToJetStream(subject string, queueName stri
 	return conn.bridge.JetStream().QueueSubscribe(subject, queueName, callback, options...)
 }
 
-func (conn *BridgeConnector) setUpListener(target kafka.Consumer, natsCallbackFunc NATSCallback) (ShutdownCallback, error) {
+// owner is the connector that embeds conn. Errors are reported for owner, so the
+// bridge shuts down and restarts the real connector, not the embedded
+// BridgeConnector, whose Start and Shutdown are no-ops.
+func (conn *BridgeConnector) setUpListener(owner Connector, target kafka.Consumer, natsCallbackFunc NATSCallback) (ShutdownCallback, error) {
 	done := make(chan bool)
 	wg := sync.WaitGroup{}
 	wg.Add(1)
@@ -375,7 +378,7 @@ func (conn *BridgeConnector) setUpListener(target kafka.Consumer, natsCallbackFu
 			if err != nil {
 				conn.stats.AddMessageIn(l)
 				conn.bridge.Logger().Errorf("failed to commit, %s", err.Error())
-				go conn.bridge.ConnectorError(conn, err) // run in a go routine so we can finish this method
+				go conn.bridge.ConnectorError(owner, err) // run in a go routine so we can finish this method
 				return
 			}
 
@@ -400,7 +403,7 @@ func (conn *BridgeConnector) setUpListener(target kafka.Consumer, natsCallbackFu
 				}
 
 				conn.bridge.Logger().Noticef("error fetching message, %s", err.Error())
-				go conn.bridge.ConnectorError(conn, err) // run in a go routine so we can finish this method and unlock
+				go conn.bridge.ConnectorError(owner, err) // run in a go routine so we can finish this method and unlock
 				wg.Done()
 				return
 			}
